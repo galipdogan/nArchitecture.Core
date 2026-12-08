@@ -1,4 +1,5 @@
 ﻿using System.Linq.Dynamic.Core;
+using System.Reflection;
 using System.Text;
 
 namespace NArchitecture.Core.Persistence.Dynamic;
@@ -27,10 +28,70 @@ public static class IQueryableDynamicFilterExtensions
     public static IQueryable<T> ToDynamic<T>(this IQueryable<T> query, DynamicQuery dynamicQuery)
     {
         if (dynamicQuery.Filter is not null)
+        {
+            ValidateFilters<T>(dynamicQuery.Filter);
             query = Filter(query, dynamicQuery.Filter);
+        }
         if (dynamicQuery.Sort is not null && dynamicQuery.Sort.Any())
+        {
+            foreach (Sort sort in dynamicQuery.Sort)
+                ValidateSortField<T>(sort);
             query = Sort(query, dynamicQuery.Sort);
+        }
         return query;
+    }
+
+    private static void ValidateFilters<T>(Filter filter)
+    {
+        ValidateFilterField<T>(filter);
+
+        if (filter.Logic is not null && !_logics.Contains(filter.Logic))
+            throw new ArgumentException("Invalid Logic");
+
+        if (filter.Filters is not null)
+            foreach (Filter nestedFilter in filter.Filters)
+                ValidateFilters<T>(nestedFilter);
+    }
+
+    private static void ValidateFilterField<T>(Filter filter)
+    {
+        if (string.IsNullOrWhiteSpace(filter.Field))
+            throw new ArgumentException("Invalid Field");
+        if (string.IsNullOrWhiteSpace(filter.Operator) || !_operators.ContainsKey(filter.Operator))
+            throw new ArgumentException("Invalid Operator");
+
+        ValidatePropertyPath<T>(filter.Field);
+    }
+
+    private static void ValidateSortField<T>(Sort sort)
+    {
+        if (string.IsNullOrWhiteSpace(sort.Field))
+            throw new ArgumentException("Invalid Field");
+        if (string.IsNullOrWhiteSpace(sort.Dir) || !_orders.Contains(sort.Dir))
+            throw new ArgumentException("Invalid Order Type");
+
+        ValidatePropertyPath<T>(sort.Field);
+    }
+
+    private static void ValidatePropertyPath<T>(string field)
+    {
+        Type currentType = typeof(T);
+
+        foreach (string segment in field.Split('.', StringSplitOptions.RemoveEmptyEntries))
+        {
+            PropertyInfo? property = currentType.GetProperty(
+                segment,
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.IgnoreCase
+            );
+
+            if (property is null || property.GetIndexParameters().Length > 0)
+                throw new ArgumentException($"Invalid Field: {field}");
+
+            currentType = property.PropertyType;
+        }
+
+        if (field.Split('.', StringSplitOptions.RemoveEmptyEntries).Length == 0)
+            throw new ArgumentException($"Invalid Field: {field}");
     }
 
     private static IQueryable<T> Filter<T>(IQueryable<T> queryable, Filter filter)
