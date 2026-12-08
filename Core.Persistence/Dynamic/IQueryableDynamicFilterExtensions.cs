@@ -75,9 +75,13 @@ public static class IQueryableDynamicFilterExtensions
 
     private static void ValidatePropertyPath<T>(string field)
     {
+        string[] segments = field.Split('.');
+        if (segments.Any(string.IsNullOrWhiteSpace))
+            throw new ArgumentException($"Invalid Field: {field}");
+
         Type currentType = typeof(T);
 
-        foreach (string segment in field.Split('.', StringSplitOptions.RemoveEmptyEntries))
+        foreach (string segment in segments)
         {
             PropertyInfo? property = currentType.GetProperty(
                 segment,
@@ -89,9 +93,6 @@ public static class IQueryableDynamicFilterExtensions
 
             currentType = property.PropertyType;
         }
-
-        if (field.Split('.', StringSplitOptions.RemoveEmptyEntries).Length == 0)
-            throw new ArgumentException($"Invalid Field: {field}");
     }
 
     private static IQueryable<T> Filter<T>(IQueryable<T> queryable, Filter filter)
